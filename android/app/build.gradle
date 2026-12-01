@@ -124,9 +124,6 @@ android {
             signingConfig signingConfigs.debug
         }
         release { 
-            // ponytail: ditandatangani debug keystore — cukup untuk install
-            // manual/update checker; ganti keystore rilis bila masuk Play Store.
-            signingConfig signingConfigs.debug
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds

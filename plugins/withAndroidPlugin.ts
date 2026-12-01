@@ -1,5 +1,7 @@
-import { ConfigPlugin, withGradleProperties, withMainActivity } from '@expo/config-plugins'
+import { ConfigPlugin, withDangerousMod, withGradleProperties, withMainActivity } from '@expo/config-plugins'
 import { withAndroidManifest, withAppBuildGradle } from '@expo/config-plugins/build/plugins/android-plugins.js'
+import * as fs from 'fs'
+import * as path from 'path'
 
 // React Native seeds DisplayMetricsHolder from the *application* context
 // (ReactRootView.init, ReactHostImpl.onConfigurationChanged), which always
@@ -163,10 +165,35 @@ const withPictureInPicture: ConfigPlugin = (config) => {
   })
 }
 
+// Room builds its generated database class through
+// `Class.getDeclaredConstructor()`, so R8 is free to delete that constructor
+// unless it is kept explicitly. androidx.work initialises through
+// androidx.startup, and without the constructor the app dies during
+// ContentProvider setup: `NoSuchMethodException:
+// androidx.work.impl.WorkDatabase_Impl.<init>`.
+const ROOM_KEEP_RULE = `
+# Room databases are created reflectively; keep their no-arg constructor.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+`
+
+const withRoomKeepRules: ConfigPlugin = (config) =>
+  withDangerousMod(config, [
+    'android',
+    async (cfg) => {
+      const target = path.join(cfg.modRequest.platformProjectRoot, 'app/proguard-rules.pro')
+      const contents = fs.readFileSync(target, 'utf8')
+      if (!contents.includes('extends androidx.room.RoomDatabase')) {
+        fs.writeFileSync(target, contents + ROOM_KEEP_RULE, 'utf8')
+      }
+      return cfg
+    },
+  ])
+
 const withAndroidSigningConfig: ConfigPlugin = (config) => {
   config = withPictureInPicture(config)
   config = withSecondaryDisplayMetricsFix(config)
   config = withDeepLinkIntentFix(config)
+  config = withRoomKeepRules(config)
 
   // Extract the bundled yt-dlp/Python/FFmpeg libraries through Gradle's
   // packaging setting; AGP 9 rejects setting only extractNativeLibs in XML.
