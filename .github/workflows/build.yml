@@ -46,6 +46,7 @@ jobs:
           echo "BUILD_TOOL_VERSION=$BUILD_TOOL_VERSION" >> $GITHUB_ENV
           echo build tool version: $BUILD_TOOL_VERSION
           echo "VERSION_CODE=$(jq -r '.versionCode' package.json)" >> $GITHUB_ENV
+          echo "APP_VERSION=$(jq -r '.version' package.json)" >> $GITHUB_ENV
 
       - uses: r0adkll/sign-android-release@v1
         name: sign apk
@@ -61,12 +62,12 @@ jobs:
 
       - name: rename apk
         run: |
-          sudo apt-get update && sudo apt-get install -y rename
-          rename 's/release-unsigned-signed/release/' *.apk
+          mv app-full-arm64-v8a-release-unsigned-signed.apk "NeoTube-v${APP_VERSION}.apk"
+          ls -la
         working-directory: android/app/build/outputs/apk/full/release
 
       - uses: softprops/action-gh-release@v2
         name: upload apk
         with:
           body_path: metadata/en-US/changelogs/${{ env.VERSION_CODE }}04.txt
-          files: android/app/build/outputs/apk/full/release/*-release.apk
+          files: android/app/build/outputs/apk/full/release/NeoTube-*.apk

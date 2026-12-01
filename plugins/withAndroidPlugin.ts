@@ -203,6 +203,7 @@ const withAndroidSigningConfig: ConfigPlugin = (config) => {
     for (const [key, value] of Object.entries({
       'expo.useLegacyPackaging': 'true',
       'org.gradle.jvmargs': '-Xmx4g -XX:MaxMetaspaceSize=2g',
+      'reactNativeArchitectures': 'arm64-v8a',
     })) {
       const existing = config.modResults.find(
         (item): item is { type: 'property'; key: string; value: string } =>
@@ -222,7 +223,9 @@ const withAndroidSigningConfig: ConfigPlugin = (config) => {
     config.modResults.contents = config.modResults.contents
       .replace(
         'android {',
-        `ext.abiCodes = [x86:1, x86_64:2, 'armeabi-v7a':3, 'arm64-v8a': 4]
+        `// Only arm64 ships: every Android phone/tablet in years is arm64, and one
+// APK keeps the release page readable. x86 lives on in emulators only.
+ext.abiCodes = ['arm64-v8a': 4]
 
 android {
     flavorDimensions "distribution"
