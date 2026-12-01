@@ -1,0 +1,2 @@
+- Fix iOS playback stopping when the screen is locked or the app is backgrounded
+- Fix SponsorBlock settings fallback and mobile seekbar segments rendering
