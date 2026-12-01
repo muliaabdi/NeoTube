@@ -6,6 +6,9 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+
 jobs:
   build-ios:
     runs-on: macos-26
@@ -61,11 +64,18 @@ jobs:
           cp -R "$APP_PATH" build-ipa/Payload/
           cd build-ipa
           zip -r NeoTube.ipa Payload
-          mv NeoTube.ipa ../NeoTube.ipa
+          # Keep the asset name self-describing in the release.
+          mv NeoTube.ipa "../NeoTube-$(jq -r '.version' ../package.json)-unsigned.ipa"
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: NeoTube-iOS-IPA
-          path: NeoTube.ipa
+          path: NeoTube-*.ipa
           retention-days: 14
+
+      - name: Attach IPA to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: NeoTube-*.ipa
