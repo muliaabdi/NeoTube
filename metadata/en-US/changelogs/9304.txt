@@ -1,0 +1,2 @@
+- Fix the app crashing on launch in release builds (frozen splash screen)
+- Fix iOS playback stopping when the screen is locked or the app is backgrounded
