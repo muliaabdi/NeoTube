@@ -5699,6 +5699,7 @@ var wasPlaying = false;
 var pausedByInterruption = false;
 var pausedTicks = 0;
 var resumeAttempts = 0;
+var lastUserInteractionAt = 0;
 var isBackground = () => window.NouTubeBackground === true;
 function confirmYouThereDialogs() {
   for (const selector of ["ytmusic-you-there-renderer", "ytm-confirm-dialog-renderer"]) {
@@ -5734,6 +5735,11 @@ function guardMediaSessionHandlers() {
 }
 function installBackgroundGuard() {
   guardMediaSessionHandlers();
+  for (const type of ["pointerdown", "touchstart", "click", "keydown"]) {
+    document.addEventListener(type, () => {
+      lastUserInteractionAt = Date.now();
+    }, true);
+  }
   const nouTube = window.NouTube;
   if (nouTube && !nouTube.__nouGuardedPause) {
     const originalPause = nouTube.pause.bind(nouTube);
@@ -5752,7 +5758,9 @@ function installBackgroundGuard() {
     const player = document.getElementById("movie_player");
     if (event.target instanceof Node && player?.contains(event.target)) {
       if (!isBackground()) {
-        appPaused = true;
+        if (Date.now() - lastUserInteractionAt < 700) {
+          appPaused = true;
+        }
       } else if (!appPaused && wasPlaying) {
         setTimeout(checkAndResumeBackgroundPlayback, 150);
       }

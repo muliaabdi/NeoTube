@@ -25,6 +25,7 @@ let wasPlaying = false
 let pausedByInterruption = false
 let pausedTicks = 0
 let resumeAttempts = 0
+let lastUserInteractionAt = 0
 
 const isBackground = () => window.NouTubeBackground === true
 
@@ -89,6 +90,22 @@ export function guardMediaSessionHandlers() {
 export function installBackgroundGuard() {
   guardMediaSessionHandlers()
 
+  // On iOS WebKit pauses the media itself when the app is backgrounded, and
+  // its notification observer is older than the native one that mirrors the
+  // real state into window.NouTubeBackground, so that pause usually reaches
+  // the page while it still looks foregrounded. A pause the user asked for
+  // always follows a real interaction (a tap on the pause control, the k
+  // key); one without is WebKit's or YouTube's own and must stay resumable.
+  for (const type of ['pointerdown', 'touchstart', 'click', 'keydown']) {
+    document.addEventListener(
+      type,
+      () => {
+        lastUserInteractionAt = Date.now()
+      },
+      true,
+    )
+  }
+
   // Track pauses the app itself asked for (media notification, bluetooth,
   // sleep timer): those episodes are never fought, however long they last.
   const nouTube = window.NouTube as any
@@ -107,15 +124,19 @@ export function installBackgroundGuard() {
   }
 
   // A pause from YouTube's own controls bypasses NouTube.pause(). Record it
-  // synchronously while the app is visible so immediately backgrounding the
-  // app cannot race the polling loop below and restart user-paused playback.
+  // synchronously while the app is visible -- but only when it followed an
+  // interaction -- so immediately backgrounding the app cannot race the
+  // polling loop below and restart user-paused playback, while WebKit's own
+  // backgrounding pause (which wins that race) still can be resumed.
   document.addEventListener(
     'pause',
     (event) => {
       const player = document.getElementById('movie_player')
       if (event.target instanceof Node && player?.contains(event.target)) {
         if (!isBackground()) {
-          appPaused = true
+          if (Date.now() - lastUserInteractionAt < 700) {
+            appPaused = true
+          }
         } else if (!appPaused && wasPlaying) {
           setTimeout(checkAndResumeBackgroundPlayback, 150)
         }
