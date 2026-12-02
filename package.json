@@ -2,9 +2,9 @@
   "name": "neotube",
   "private": true,
   "main": "index.js",
-  "version": "1.0.6",
-  "versionCode": 93,
-  "buildNumber": "13",
+  "version": "1.0.7",
+  "versionCode": 94,
+  "buildNumber": "14",
   "scripts": {
     "bundle": "bun build --target browser content/main.ts --outfile assets/scripts/main.bjs",
     "bundle:es": "esbuild --bundle content/main.ts --minify --outfile=assets/scripts/main.bjs",

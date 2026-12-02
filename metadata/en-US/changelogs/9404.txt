@@ -1,0 +1,2 @@
+- Fix iOS background audio stopping after a few minutes (app was suspended once the guard gave up resuming)
+- Keep the Android launch crash fix and single arm64 APK packaging from 1.0.6
