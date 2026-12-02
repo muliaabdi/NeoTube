@@ -5800,7 +5800,7 @@ function installBackgroundGuard() {
       return;
     }
     pausedTicks++;
-    if (resumeAttempts >= 3) {
+    if (resumeAttempts >= 60) {
       return;
     }
     if (window.NouTubeI?.canAutoResume?.(bridgeToken3()) === false) {

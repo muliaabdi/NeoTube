@@ -192,7 +192,11 @@ export function installBackgroundGuard() {
       return
     }
     pausedTicks++
-    if (resumeAttempts >= 3) {
+    // WebKit re-pauses a backgrounded media element every few minutes unless
+    // it is in PiP, so a single backgrounding episode needs many resumes, not
+    // three: each return to PLAYING resets this counter, and pauses the user
+    // asked for never get here (appPaused / NouTube.pause()).
+    if (resumeAttempts >= 60) {
       return
     }
     if (window.NouTubeI?.canAutoResume?.(bridgeToken()) === false) {

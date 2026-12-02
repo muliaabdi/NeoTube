@@ -68,12 +68,27 @@ describe('background guard pause attribution', () => {
     expect(playVideoCalls).toBe(1)
   })
 
+  it('keeps resuming across many WebKit re-pauses in one backgrounding episode', async () => {
+    fakeWindow.NouTubeBackground = false
+    dispatch('playing')
+    goBackground()
+    for (let i = 0; i < 5; i++) {
+      dispatch('pause')
+      ;(fakeWindow as any).__nouCheckBackgroundResume()
+    }
+    // Flush the 150ms pause -> check timers inside this test so they do not
+    // leak into other files that run without the document stub.
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    expect(playVideoCalls).toBeGreaterThanOrEqual(5)
+  })
+
   it('keeps a pause the user just asked for paused after backgrounding', () => {
+    const before = playVideoCalls
     fakeWindow.NouTubeBackground = false
     dispatch('playing')
     dispatch('pointerdown')
     dispatch('pause')
     goBackground()
-    expect(playVideoCalls).toBe(1)
+    expect(playVideoCalls).toBe(before)
   })
 })
