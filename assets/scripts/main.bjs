@@ -5693,6 +5693,29 @@ function installEncodedAuthorNameFix() {
 // content/background-guard.ts
 var PLAYING = 1;
 var PAUSED = 2;
+var SILENT_LOOP = (() => {
+  const bytes = new Uint8Array(44 + 2000);
+  bytes.set([82, 73, 70, 70, 244, 7, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0, 1, 0, 1, 0, 64, 31, 0, 0, 64, 31, 0, 0, 1, 0, 8, 0, 100, 97, 116, 97, 208, 7, 0, 0]);
+  bytes.fill(128, 44);
+  let s = "";
+  for (let i = 0;i < bytes.length; i++)
+    s += String.fromCharCode(bytes[i]);
+  return "data:audio/wav;base64," + btoa(s);
+})();
+var keepaliveAudio = null;
+var setKeepalive = (active) => {
+  if (typeof Audio !== "function")
+    return;
+  if (active) {
+    if (!keepaliveAudio) {
+      keepaliveAudio = new Audio(SILENT_LOOP);
+      keepaliveAudio.loop = true;
+    }
+    Promise.resolve(keepaliveAudio.play()).catch(() => {});
+  } else {
+    keepaliveAudio?.pause?.();
+  }
+};
 var bridgeToken3 = () => window.NouTubeToken || "";
 var appPaused = false;
 var wasPlaying = false;
@@ -5778,9 +5801,11 @@ function installBackgroundGuard() {
   const checkAndResumeBackgroundPlayback = () => {
     const player = document.getElementById("movie_player");
     if (!player?.getPlayerState) {
+      setKeepalive(false);
       return;
     }
     const state = player.getPlayerState();
+    setKeepalive(isBackground() && wasPlaying && state !== PLAYING);
     if (state === PLAYING) {
       appPaused = false;
       wasPlaying = true;

@@ -18,6 +18,33 @@ import { log } from './utils'
 const PLAYING = 1
 const PAUSED = 2
 
+// 0.25 s of 8 kHz 8-bit mono silence. Playing this while paused in the
+// background keeps WebKit's audio session active so iOS does not suspend the
+// page — without it, a Bluetooth/lock-screen resume after a few minutes
+// lands in a frozen WebContent process and NouTube.play() never runs.
+const SILENT_LOOP = (() => {
+  const bytes = new Uint8Array(44 + 2000)
+  bytes.set([82, 73, 70, 70, 244, 7, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0, 1, 0, 1, 0, 64, 31, 0, 0, 64, 31, 0, 0, 1, 0, 8, 0, 100, 97, 116, 97, 208, 7, 0, 0])
+  bytes.fill(0x80, 44)
+  let s = ''
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i])
+  return 'data:audio/wav;base64,' + btoa(s)
+})()
+
+let keepaliveAudio: HTMLAudioElement | null = null
+const setKeepalive = (active: boolean) => {
+  if (typeof Audio !== 'function') return
+  if (active) {
+    if (!keepaliveAudio) {
+      keepaliveAudio = new Audio(SILENT_LOOP)
+      keepaliveAudio.loop = true
+    }
+    Promise.resolve(keepaliveAudio.play()).catch(() => {})
+  } else {
+    keepaliveAudio?.pause?.()
+  }
+}
+
 const bridgeToken = () => window.NouTubeToken || ''
 
 let appPaused = false
@@ -165,10 +192,17 @@ export function installBackgroundGuard() {
   const checkAndResumeBackgroundPlayback = () => {
     const player = document.getElementById('movie_player') as any
     if (!player?.getPlayerState) {
+      setKeepalive(false)
       return
     }
 
     const state = player.getPlayerState()
+    // Nothing playing while backgrounded: hold a silent looping player so
+    // iOS keeps the page (and with it the app) runnable. Without it the
+    // WebContent process is suspended after a few minutes of background
+    // silence, and the next play press from the headphones or lock screen
+    // is delivered but its NouTube.play() never executes.
+    setKeepalive(isBackground() && wasPlaying && state !== PLAYING)
     if (state === PLAYING) {
       appPaused = false
       wasPlaying = true
