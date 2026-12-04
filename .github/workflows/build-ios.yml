@@ -11,7 +11,10 @@ permissions:
 
 jobs:
   build-ios:
-    runs-on: macos-26
+    # macos-26 capacity is scarce and the job kept dying with "was not
+    # acquired by Runner of type hosted". macos-latest is the well-provisioned
+    # pool and still ships Xcode 16, which the project builds with.
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
