@@ -148,11 +148,15 @@ final class NouNowPlaying {
     silence = nil
   }
 
-  // A video was loaded at some point, so there is playback intent: keep the
-  // app runnable for the whole backgrounding, playing or paused. Without a
-  // video (never navigated to a watch page) the app suspends normally.
+  // Only when the page itself is not rendering audio. Starting the silent
+  // loop while the video plays steals the audio session from WebKit (the
+  // same activation conflict that pauses the video), and background playback
+  // dies the moment the screen locks -- syslog shows the 8 kHz stream join
+  // the mix and WebKit's session stop together at screen-off. While the
+  // video plays its own audio keeps the app alive; a background pause
+  // re-arms silence from the pause command instead.
   func backgrounded() {
-    if owner != nil { startSilence() }
+    if owner != nil && !playing && duration > 0 { startSilence() }
   }
 
   func foregrounded() {
