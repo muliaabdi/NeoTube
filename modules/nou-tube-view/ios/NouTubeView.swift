@@ -654,6 +654,11 @@ public final class NouTubeView: ExpoView, WKNavigationDelegate, WKUIDelegate, WK
 
   func setBackground(_ background: Bool) {
     webView.evaluateJavaScript("window.NouTubeBackground = \(background)", completionHandler: nil)
+    if background {
+      NouNowPlaying.shared.backgrounded()
+    } else {
+      NouNowPlaying.shared.foregrounded()
+    }
     if !background {
       endBackgroundResumeTask()
       return

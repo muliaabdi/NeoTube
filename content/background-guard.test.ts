@@ -21,28 +21,6 @@ const dispatch = (type: string) => {
   }
 }
 
-// installBackgroundGuard arms a looping silent <audio> while paused in the
-// background so iOS cannot suspend the page; this stands in for it.
-const audioElements: any[] = []
-class FakeAudio {
-  loop = false
-  src = ''
-  playCalls = 0
-  paused = true
-  constructor(src?: string) {
-    if (src) this.src = src
-    audioElements.push(this)
-  }
-  play() {
-    this.playCalls++
-    this.paused = false
-    return Promise.resolve()
-  }
-  pause() {
-    this.paused = true
-  }
-}
-
 const fakeDocument: any = {
   location: { host: 'm.youtube.com', pathname: '/watch' },
   addEventListener: (type: string, fn: Listener) => {
@@ -58,7 +36,6 @@ beforeAll(async () => {
   const realSetInterval = (globalThis as any).setInterval
   ;(globalThis as any).setInterval = () => 0
   ;(globalThis as any).Node = FakeNode
-  ;(globalThis as any).Audio = FakeAudio
   Object.assign(globalThis, { document: fakeDocument, window: fakeWindow, navigator: {} })
   try {
     guard = await import('./background-guard')
@@ -72,7 +49,6 @@ afterAll(() => {
   delete (globalThis as any).document
   delete (globalThis as any).window
   delete (globalThis as any).Node
-  delete (globalThis as any).Audio
 })
 
 const goBackground = () => {
@@ -114,25 +90,5 @@ describe('background guard pause attribution', () => {
     dispatch('pause')
     goBackground()
     expect(playVideoCalls).toBe(before)
-  })
-
-  it('runs a silent keepalive while paused in the background and stops it when playback resumes', () => {
-    fakeWindow.NouTubeBackground = false
-    ;(fakeWindow as any).__nouCheckBackgroundResume()
-    const el = audioElements[audioElements.length - 1]
-    expect(el).toBeTruthy()
-    expect(el.paused).toBe(true)
-    expect(el.loop).toBe(true)
-    expect(el.src.startsWith('data:audio/wav')).toBe(true)
-    dispatch('playing')
-    dispatch('pointerdown')
-    dispatch('pause')
-    goBackground()
-    expect(el.paused).toBe(false)
-    expect(el.playCalls).toBeGreaterThan(0)
-    player.getPlayerState = () => 1
-    ;(fakeWindow as any).__nouCheckBackgroundResume()
-    expect(el.paused).toBe(true)
-    player.getPlayerState = () => 2
   })
 })

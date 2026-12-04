@@ -87,6 +87,7 @@ final class NouNowPlaying {
 
     installCommands()
     self.playing = playing
+    if playing { stopSilence() }
     var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
     info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
     info[MPNowPlayingInfoPropertyPlaybackRate] = playing ? 1.0 : 0.0
@@ -114,6 +115,50 @@ final class NouNowPlaying {
     try? AVAudioSession.sharedInstance().setActive(true)
   }
 
+  // MARK: - Background silence
+
+  // 0.25 s of 8 kHz 8-bit mono silence. While nothing renders through the
+  // audio session (user paused from the lock screen, WebKit re-pause,
+  // stall), iOS suspends the audio-mode app after a few minutes: the
+  // WebContent process freezes, the next play press is still delivered but
+  // its NouTube.play() never executes, and the now-playing card is left
+  // stuck at a stale position (00:00). A looping silent AVAudioPlayer keeps
+  // the app runnable instead. Unlike an <audio> element in the page it does
+  // not publish its own now-playing metadata, so the card stays intact.
+  private static let silenceData: Data = {
+    var data = Data(capacity: 44 + 2000)
+    data.append(contentsOf: [
+      82, 73, 70, 70, 244, 7, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0,
+      1, 0, 1, 0, 64, 31, 0, 0, 64, 31, 0, 0, 1, 0, 8, 0, 100, 97, 116, 97, 208, 7, 0, 0,
+    ])
+    data.append(Data(repeating: 0x80, count: 2000))
+    return data
+  }()
+  private var silence: AVAudioPlayer?
+
+  private func startSilence() {
+    guard silence?.isPlaying != true else { return }
+    silence = try? AVAudioPlayer(data: Self.silenceData)
+    silence?.numberOfLoops = -1
+    silence?.play()
+  }
+
+  private func stopSilence() {
+    silence?.stop()
+    silence = nil
+  }
+
+  // A video was loaded at some point, so there is playback intent: keep the
+  // app runnable for the whole backgrounding, playing or paused. Without a
+  // video (never navigated to a watch page) the app suspends normally.
+  func backgrounded() {
+    if owner != nil { startSilence() }
+  }
+
+  func foregrounded() {
+    stopSilence()
+  }
+
   private func run(_ script: String) -> MPRemoteCommandHandlerStatus {
     guard let owner else { return .noSuchContent }
     DispatchQueue.main.async {
@@ -129,13 +174,22 @@ final class NouNowPlaying {
 
     let center = MPRemoteCommandCenter.shared()
     center.playCommand.addTarget { [weak self] _ in
+      self?.stopSilence()
       self?.ensureAudioSessionActive()
       return self?.run("NouTube.play()") ?? .noSuchContent
     }
-    center.pauseCommand.addTarget { [weak self] _ in self?.run("NouTube.pause()") ?? .noSuchContent }
+    center.pauseCommand.addTarget { [weak self] _ in
+      self?.startSilence()
+      return self?.run("NouTube.pause()") ?? .noSuchContent
+    }
     center.togglePlayPauseCommand.addTarget { [weak self] _ in
       guard let self else { return .noSuchContent }
-      if !self.playing { self.ensureAudioSessionActive() }
+      if self.playing {
+        self.startSilence()
+      } else {
+        self.stopSilence()
+        self.ensureAudioSessionActive()
+      }
       return self.run(self.playing ? "NouTube.pause()" : "NouTube.play()")
     }
     center.nextTrackCommand.addTarget { [weak self] _ in self?.run("NouTube.next()") ?? .noSuchContent }
