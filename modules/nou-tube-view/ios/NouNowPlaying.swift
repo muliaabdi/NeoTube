@@ -144,11 +144,16 @@ final class NouNowPlaying {
       return .success
     }
     center.pauseCommand.addTarget { [weak self] _ in
+      // A pinned video keeps the app runnable in the background; without the
+      // pin iOS suspends it ~20 s after the pause and the next play command is
+      // delivered to a frozen process (syslog 2026-12-07 13:09-13:20).
+      self?.owner?.enterPictureInPictureAutomatically()
       return self?.run("NouTube.pause()") ?? .noSuchContent
     }
     center.togglePlayPauseCommand.addTarget { [weak self] _ in
       guard let self, self.owner != nil else { return .noSuchContent }
       if self.playing {
+        self.owner?.enterPictureInPictureAutomatically()
         return self.run("NouTube.pause()")
       }
       self.playFromCommand()

@@ -669,16 +669,22 @@ public final class NouTubeView: ExpoView, WKNavigationDelegate, WKUIDelegate, WK
 
   // Only a video that is actually playing pins itself; a paused one has nothing
   // to keep alive and would just put an empty window on the lock screen.
+  //
+  // A playing video is preferred but not required: WebKit pauses the element on
+  // its own the moment the app resigns active, so filtering on !paused returned
+  // 'idle' exactly when the automatic pin was needed (user report: no PiP
+  // window on swipe-to-home).
   private static let enterPictureInPictureScript = """
     (function () {
       var v = Array.prototype.slice
         .call(document.querySelectorAll('video'))
-        .filter(function (el) {
-          return el.readyState >= 2 && el.videoWidth > 0 && !el.paused && !el.ended
-        })
-        .sort(function (a, b) { return b.videoWidth * b.videoHeight - a.videoWidth * a.videoHeight })[0]
+        .filter(function (el) { return el.readyState >= 2 && el.videoWidth > 0 })
+        .filter(function (el) { return el.webkitPresentationMode !== 'picture-in-picture' })
+        .sort(function (a, b) {
+          var playing = (b.paused ? 0 : 1) - (a.paused ? 0 : 1)
+          return playing || b.videoWidth * b.videoHeight - a.videoWidth * a.videoHeight
+        })[0]
       if (!v) return 'idle'
-      if (v.webkitPresentationMode === 'picture-in-picture') return 'already'
       if (typeof v.webkitSetPresentationMode !== 'function') return 'unsupported'
       v.removeAttribute('disablepictureinpicture')
       v.disablePictureInPicture = false
@@ -698,11 +704,23 @@ public final class NouTubeView: ExpoView, WKNavigationDelegate, WKUIDelegate, WK
     })()
     """
 
+  // Automatic entry has to survive WebKit's own pause at resign and the scene
+  // already being inactive by the time the app is backgrounded, so the same
+  // attempt runs from several notifications (and from the pause command) and
+  // reports what it got -- the result is the only way to tell a rejected pin
+  // apart from one that entered and was torn down again.
+  func enterPictureInPictureAutomatically() {
+    webView.evaluateJavaScript(NouTubeView.enterPictureInPictureScript) { result, error in
+      NSLog("[NouTube] auto-pip result=\(String(describing: result)) error=\(String(describing: error))")
+    }
+  }
+
   private func setPictureInPictureAutomatic(_ entering: Bool) {
-    let script = entering
-      ? NouTubeView.enterPictureInPictureScript
-      : NouTubeView.exitPictureInPictureScript
-    webView.evaluateJavaScript(script, completionHandler: nil)
+    if entering {
+      enterPictureInPictureAutomatically()
+      return
+    }
+    webView.evaluateJavaScript(NouTubeView.exitPictureInPictureScript, completionHandler: nil)
   }
 
   private func endBackgroundResumeTask() {
@@ -717,6 +735,9 @@ public final class NouTubeView: ExpoView, WKNavigationDelegate, WKUIDelegate, WK
       endBackgroundResumeTask()
       return
     }
+    // Second chance: by now the scene is inactive, so this is the attempt that
+    // usually fails -- but it costs nothing and the log says which one worked.
+    enterPictureInPictureAutomatically()
     endBackgroundResumeTask()
     backgroundTaskId = UIApplication.shared.beginBackgroundTask(withName: "NouTubeBackgroundResume") { [weak self] in
       self?.endBackgroundResumeTask()
