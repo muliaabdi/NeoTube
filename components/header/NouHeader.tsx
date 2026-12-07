@@ -506,13 +506,19 @@ export const NouHeader: React.FC<{ getNoutube: () => any }> = ({ getNoutube }) =
               systemImage: 'arrow.clockwise',
               handler: reloadPage,
             },
-            ...(isWeb && (pageType?.type === 'watch' || pageType?.type === 'shorts')
+            ...((isWeb || isIos) && (pageType?.type === 'watch' || pageType?.type === 'shorts')
               ? [
                   {
                     label: t('menus.pip'),
                     icon: <MaterialIcons name="picture-in-picture-alt" size={18} color={headerControlColor} />,
                     systemImage: 'pip',
                     handler: () => {
+                      // The header button is clipped on narrow phones, so the
+                      // menu keeps Picture-in-Picture reachable there too.
+                      if (isIos) {
+                        void togglePictureInPicture(getNoutube())
+                        return
+                      }
                       getNoutube()?.executeJavaScript?.(
                         `(() => {
                           const video = document.querySelector('video');
