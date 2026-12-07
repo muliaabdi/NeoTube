@@ -119,6 +119,27 @@ public final class NouTubeView: ExpoView, WKNavigationDelegate, WKUIDelegate, WK
       appStateObservers.append(observer)
     }
 
+    // Background playback only survives in Picture-in-Picture: iOS freezes the
+    // WebContent process of a plain backgrounded page even while the audio
+    // session is held, so the page cannot answer a lock screen play command
+    // (syslog 2026-12-07: app suspended, remote command never ran). Asking
+    // from willResignActive rather than didEnterBackground is what WebKit
+    // requires -- the presentation change has to happen while the scene is
+    // still allowed to change presentation modes.
+    for (name, entering) in [
+      (UIApplication.willResignActiveNotification, true),
+      (UIApplication.didBecomeActiveNotification, false),
+    ] {
+      let observer = NotificationCenter.default.addObserver(
+        forName: name,
+        object: nil,
+        queue: .main
+      ) { [weak self] _ in
+        self?.setPictureInPictureAutomatic(entering)
+      }
+      appStateObservers.append(observer)
+    }
+
     let proxyObserver = NotificationCenter.default.addObserver(
       forName: NouProxy.didChange, object: nil, queue: .main
     ) { [weak self] _ in
@@ -646,6 +667,44 @@ public final class NouTubeView: ExpoView, WKNavigationDelegate, WKUIDelegate, WK
     try await evaluateJavaScript(pictureInPictureScript) ?? "no-video"
   }
 
+  // Only a video that is actually playing pins itself; a paused one has nothing
+  // to keep alive and would just put an empty window on the lock screen.
+  private static let enterPictureInPictureScript = """
+    (function () {
+      var v = Array.prototype.slice
+        .call(document.querySelectorAll('video'))
+        .filter(function (el) {
+          return el.readyState >= 2 && el.videoWidth > 0 && !el.paused && !el.ended
+        })
+        .sort(function (a, b) { return b.videoWidth * b.videoHeight - a.videoWidth * a.videoHeight })[0]
+      if (!v) return 'idle'
+      if (v.webkitPresentationMode === 'picture-in-picture') return 'already'
+      if (typeof v.webkitSetPresentationMode !== 'function') return 'unsupported'
+      v.removeAttribute('disablepictureinpicture')
+      v.disablePictureInPicture = false
+      if (!v.webkitSupportsPresentationMode('picture-in-picture')) return 'unsupported'
+      v.webkitSetPresentationMode('picture-in-picture')
+      return 'entered'
+    })()
+    """
+
+  private static let exitPictureInPictureScript = """
+    (function () {
+      Array.prototype.forEach.call(document.querySelectorAll('video'), function (el) {
+        if (el.webkitPresentationMode === 'picture-in-picture') {
+          el.webkitSetPresentationMode('inline')
+        }
+      })
+    })()
+    """
+
+  private func setPictureInPictureAutomatic(_ entering: Bool) {
+    let script = entering
+      ? NouTubeView.enterPictureInPictureScript
+      : NouTubeView.exitPictureInPictureScript
+    webView.evaluateJavaScript(script, completionHandler: nil)
+  }
+
   private func endBackgroundResumeTask() {
     guard backgroundTaskId != .invalid else { return }
     UIApplication.shared.endBackgroundTask(backgroundTaskId)
@@ -654,11 +713,6 @@ public final class NouTubeView: ExpoView, WKNavigationDelegate, WKUIDelegate, WK
 
   func setBackground(_ background: Bool) {
     webView.evaluateJavaScript("window.NouTubeBackground = \(background)", completionHandler: nil)
-    if background {
-      NouNowPlaying.shared.backgrounded()
-    } else {
-      NouNowPlaying.shared.foregrounded()
-    }
     if !background {
       endBackgroundResumeTask()
       return

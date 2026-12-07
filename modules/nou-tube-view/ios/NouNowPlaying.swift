@@ -87,7 +87,6 @@ final class NouNowPlaying {
 
     installCommands()
     self.playing = playing
-    if playing { stopSilence() }
     var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
     info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
     info[MPNowPlayingInfoPropertyPlaybackRate] = playing ? 1.0 : 0.0
@@ -115,89 +114,15 @@ final class NouNowPlaying {
     try? AVAudioSession.sharedInstance().setActive(true)
   }
 
-  // MARK: - Background silence
-
-  // 0.25 s of 8 kHz 8-bit mono silence. While nothing renders through the
-  // audio session (user paused from the lock screen, WebKit re-pause,
-  // stall), iOS suspends the audio-mode app after a few minutes: the
-  // WebContent process freezes, the next play press is still delivered but
-  // its NouTube.play() never executes, and the now-playing card is left
-  // stuck at a stale position (00:00). A looping silent AVAudioPlayer keeps
-  // the app runnable instead. Unlike an <audio> element in the page it does
-  // not publish its own now-playing metadata, so the card stays intact.
-  private static let silenceData: Data = {
-    var data = Data(capacity: 44 + 2000)
-    data.append(contentsOf: [
-      82, 73, 70, 70, 244, 7, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0,
-      1, 0, 1, 0, 64, 31, 0, 0, 64, 31, 0, 0, 1, 0, 8, 0, 100, 97, 116, 97, 208, 7, 0, 0,
-    ])
-    data.append(Data(repeating: 0x80, count: 2000))
-    return data
-  }()
-  private var silence: AVAudioPlayer?
-  // Latest intent. Retry timers must not fire a silence start after the user
-  // changed their mind (play command), or the session re-activation inside
-  // would pause the video that just started.
-  private var silenceWanted = false
-
-  func startSilence() {
-    silenceWanted = true
-    beginSilence(retry: 0)
-  }
-
-  func stopSilence() {
-    silenceWanted = false
-    silence?.stop()
-    silence = nil
-  }
-
-  // The pause command arrives while the video's audio is still tearing down
-  // on the WebKit side, and CoreAudio refuses a second client mid-transition:
-  // play() returns false, no audio client ever joins (syslog 2026-12-07
-  // 13:09:08, app pid had zero AQIONode clients), and iOS suspends the whole
-  // app ~20 s later. Retry until the session accepts us.
-  private func beginSilence(retry: Int) {
-    guard silenceWanted, owner != nil, silence?.isPlaying != true else { return }
-    ensureAudioSessionActive()
-    if silence == nil {
-      silence = try? AVAudioPlayer(data: Self.silenceData)
-      silence?.numberOfLoops = -1
-    }
-    if silence?.play() == true { return }
-    if retry < 6 {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-        self?.beginSilence(retry: retry + 1)
-      }
-    }
-  }
-
-  // Only when the page itself is not rendering audio. Starting the silent
-  // loop while the video plays steals the audio session from WebKit (the
-  // same activation conflict that pauses the video), and background playback
-  // dies the moment the screen locks -- syslog shows the 8 kHz stream join
-  // the mix and WebKit's session stop together at screen-off. While the
-  // video plays its own audio keeps the app alive; a background pause
-  // re-arms silence from the pause command instead.
-  func backgrounded() {
-    if owner != nil && !playing && duration > 0 { startSilence() }
-  }
-
-  func foregrounded() {
-    stopSilence()
-  }
-
-  // Stopping the loop first lets the video's audio take the session cleanly
-  // (a looping silence client colliding with it can kill the video's audio).
-  // If the page then fails to resume -- frozen WebContent, network stall --
-  // re-arm silence so the app stays alive and the controls keep responding.
+  // Play used to be served by a silent loop that kept the app runnable in the
+  // background. Syslog disproved it: iOS 18 suspends the app anyway ("[...] is
+  // considered to stop when device locks"), the WebContent process freezes with
+  // it, and the silent client can block the video's own session from restarting
+  // ("Cannot interrupt others"). Background playback is kept alive by
+  // Picture-in-Picture now -- see the willResignActive observer in NouTubeView.
   private func playFromCommand() {
-    stopSilence()
     ensureAudioSessionActive()
     _ = run("NouTube.play()")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
-      guard let self, self.owner != nil, !self.playing else { return }
-      self.startSilence()
-    }
   }
 
   private func run(_ script: String) -> MPRemoteCommandHandlerStatus {
@@ -219,13 +144,11 @@ final class NouNowPlaying {
       return .success
     }
     center.pauseCommand.addTarget { [weak self] _ in
-      self?.startSilence()
       return self?.run("NouTube.pause()") ?? .noSuchContent
     }
     center.togglePlayPauseCommand.addTarget { [weak self] _ in
       guard let self, self.owner != nil else { return .noSuchContent }
       if self.playing {
-        self.startSilence()
         return self.run("NouTube.pause()")
       }
       self.playFromCommand()
