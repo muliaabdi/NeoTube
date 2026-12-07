@@ -128,7 +128,9 @@ final class NouNowPlaying {
   // few minutes into a pause (syslog 2026-12-07).
   func startBackgroundAudio() {
     guard audio == nil, let owner else { return }
-    owner.evaluateJavaScript("window.__nouAudioSource ? window.__nouAudioSource() : ''") { [weak self] result, error in
+    owner.evaluateJavaScript(
+      "window.__nouAudioSource ? window.__nouAudioSource() : ''",
+      completionHandler: { [weak self] result, error in
       guard let self else { return }
       guard
         let json = result as? String, !json.isEmpty,
