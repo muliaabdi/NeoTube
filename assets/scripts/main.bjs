@@ -5690,6 +5690,46 @@ function installEncodedAuthorNameFix() {
   fixEncodedAuthorNames();
 }
 
+// content/background-audio.ts
+var getPlayer4 = () => document.getElementById("movie_player");
+var audioFormat = () => {
+  const formats = getPlayer4()?.getPlayerResponse?.()?.streamingData?.adaptiveFormats ?? [];
+  return formats.filter((f) => typeof f?.mimeType === "string" && f.mimeType.startsWith("audio/mp4") && f.url).sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))[0] ?? null;
+};
+var backgroundAudioSource = () => {
+  if (!window.NouTubeBackground || !window.__nouWasPlaying) {
+    log("background audio: nothing was playing");
+    return "";
+  }
+  const format = audioFormat();
+  if (!format) {
+    log("background audio: no m4a track in the player response");
+    return "";
+  }
+  const details = getPlayer4()?.getPlayerResponse()?.videoDetails ?? {};
+  return JSON.stringify({
+    url: format.url,
+    position: getPlayer4()?.getCurrentTime?.() ?? 0,
+    duration: Number(details.lengthSeconds ?? 0),
+    title: details.title ?? "",
+    author: details.author ?? ""
+  });
+};
+var resumeFromBackground = (position) => {
+  try {
+    getPlayer4()?.seekTo?.(position, true);
+  } catch (e) {
+    log("background audio: seek failed", e);
+  }
+  window.NouTube?.play?.();
+};
+function installBackgroundAudio() {
+  const root = window;
+  root.__nouAudioSource = backgroundAudioSource;
+  root.__nouResumeFromBackground = resumeFromBackground;
+  root.__nouLog = (message) => log(message);
+}
+
 // content/background-guard.ts
 var PLAYING = 1;
 var PAUSED = 2;
@@ -5746,6 +5786,7 @@ function installBackgroundGuard() {
     const originalPlay = nouTube.play.bind(nouTube);
     nouTube.pause = () => {
       appPaused = true;
+      window.__nouWasPlaying = false;
       return originalPause();
     };
     nouTube.play = () => {
@@ -5772,12 +5813,16 @@ function installBackgroundGuard() {
       if (event.target instanceof Node && player?.contains(event.target)) {
         appPaused = false;
         wasPlaying = true;
+        window.__nouWasPlaying = true;
       }
     }, true);
   }
   const checkAndResumeBackgroundPlayback = () => {
     const player = document.getElementById("movie_player");
     if (!player?.getPlayerState) {
+      return;
+    }
+    if (window.__nouHandoffActive) {
       return;
     }
     const state = player.getPlayerState();
@@ -5791,6 +5836,7 @@ function installBackgroundGuard() {
     }
     if (!isBackground()) {
       wasPlaying = false;
+      window.__nouWasPlaying = false;
       pausedByInterruption = false;
       pausedTicks = 0;
       resumeAttempts = 0;
@@ -5815,6 +5861,7 @@ function installBackgroundGuard() {
     player.playVideo?.();
   };
   window.__nouCheckBackgroundResume = checkAndResumeBackgroundPlayback;
+  installBackgroundAudio();
   setInterval(checkAndResumeBackgroundPlayback, 5000);
 }
 

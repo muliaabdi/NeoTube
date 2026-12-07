@@ -119,27 +119,6 @@ public final class NouTubeView: ExpoView, WKNavigationDelegate, WKUIDelegate, WK
       appStateObservers.append(observer)
     }
 
-    // Background playback only survives in Picture-in-Picture: iOS freezes the
-    // WebContent process of a plain backgrounded page even while the audio
-    // session is held, so the page cannot answer a lock screen play command
-    // (syslog 2026-12-07: app suspended, remote command never ran). Asking
-    // from willResignActive rather than didEnterBackground is what WebKit
-    // requires -- the presentation change has to happen while the scene is
-    // still allowed to change presentation modes.
-    for (name, entering) in [
-      (UIApplication.willResignActiveNotification, true),
-      (UIApplication.didBecomeActiveNotification, false),
-    ] {
-      let observer = NotificationCenter.default.addObserver(
-        forName: name,
-        object: nil,
-        queue: .main
-      ) { [weak self] _ in
-        self?.setPictureInPictureAutomatic(entering)
-      }
-      appStateObservers.append(observer)
-    }
-
     let proxyObserver = NotificationCenter.default.addObserver(
       forName: NouProxy.didChange, object: nil, queue: .main
     ) { [weak self] _ in
@@ -667,62 +646,6 @@ public final class NouTubeView: ExpoView, WKNavigationDelegate, WKUIDelegate, WK
     try await evaluateJavaScript(pictureInPictureScript) ?? "no-video"
   }
 
-  // Only a video that is actually playing pins itself; a paused one has nothing
-  // to keep alive and would just put an empty window on the lock screen.
-  //
-  // A playing video is preferred but not required: WebKit pauses the element on
-  // its own the moment the app resigns active, so filtering on !paused returned
-  // 'idle' exactly when the automatic pin was needed (user report: no PiP
-  // window on swipe-to-home).
-  private static let enterPictureInPictureScript = """
-    (function () {
-      var v = Array.prototype.slice
-        .call(document.querySelectorAll('video'))
-        .filter(function (el) { return el.readyState >= 2 && el.videoWidth > 0 })
-        .filter(function (el) { return el.webkitPresentationMode !== 'picture-in-picture' })
-        .sort(function (a, b) {
-          var playing = (b.paused ? 0 : 1) - (a.paused ? 0 : 1)
-          return playing || b.videoWidth * b.videoHeight - a.videoWidth * a.videoHeight
-        })[0]
-      if (!v) return 'idle'
-      if (typeof v.webkitSetPresentationMode !== 'function') return 'unsupported'
-      v.removeAttribute('disablepictureinpicture')
-      v.disablePictureInPicture = false
-      if (!v.webkitSupportsPresentationMode('picture-in-picture')) return 'unsupported'
-      v.webkitSetPresentationMode('picture-in-picture')
-      return 'entered'
-    })()
-    """
-
-  private static let exitPictureInPictureScript = """
-    (function () {
-      Array.prototype.forEach.call(document.querySelectorAll('video'), function (el) {
-        if (el.webkitPresentationMode === 'picture-in-picture') {
-          el.webkitSetPresentationMode('inline')
-        }
-      })
-    })()
-    """
-
-  // Automatic entry has to survive WebKit's own pause at resign and the scene
-  // already being inactive by the time the app is backgrounded, so the same
-  // attempt runs from several notifications (and from the pause command) and
-  // reports what it got -- the result is the only way to tell a rejected pin
-  // apart from one that entered and was torn down again.
-  func enterPictureInPictureAutomatically() {
-    webView.evaluateJavaScript(NouTubeView.enterPictureInPictureScript) { result, error in
-      NSLog("[NouTube] auto-pip result=\(String(describing: result)) error=\(String(describing: error))")
-    }
-  }
-
-  private func setPictureInPictureAutomatic(_ entering: Bool) {
-    if entering {
-      enterPictureInPictureAutomatically()
-      return
-    }
-    webView.evaluateJavaScript(NouTubeView.exitPictureInPictureScript, completionHandler: nil)
-  }
-
   private func endBackgroundResumeTask() {
     guard backgroundTaskId != .invalid else { return }
     UIApplication.shared.endBackgroundTask(backgroundTaskId)
@@ -733,11 +656,20 @@ public final class NouTubeView: ExpoView, WKNavigationDelegate, WKUIDelegate, WK
     webView.evaluateJavaScript("window.NouTubeBackground = \(background)", completionHandler: nil)
     if !background {
       endBackgroundResumeTask()
+      // The handoff player kept the position while the page was frozen; the
+      // watch page has to seek there before it is allowed to resume.
+      if let position = NouNowPlaying.shared.stopBackgroundAudio() {
+        webView.evaluateJavaScript(
+          "window.__nouResumeFromBackground ? window.__nouResumeFromBackground(\(position)) : NouTube.play()",
+          completionHandler: nil
+        )
+      }
       return
     }
-    // Second chance: by now the scene is inactive, so this is the attempt that
-    // usually fails -- but it costs nothing and the log says which one worked.
-    enterPictureInPictureAutomatically()
+    // iOS freezes the WebContent process of a backgrounded page (and then the
+    // app itself), so the video cannot keep playing audio: the native player
+    // takes the sound over for as long as the app is away.
+    NouNowPlaying.shared.startBackgroundAudio()
     endBackgroundResumeTask()
     backgroundTaskId = UIApplication.shared.beginBackgroundTask(withName: "NouTubeBackgroundResume") { [weak self] in
       self?.endBackgroundResumeTask()

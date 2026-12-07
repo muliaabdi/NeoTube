@@ -1,4 +1,5 @@
 import { log } from './utils'
+import { installBackgroundAudio } from './background-audio'
 
 // YouTube stops background playback on purpose: mobile web pauses for
 // non-premium users when it believes the page is hidden, and inactivity
@@ -114,6 +115,7 @@ export function installBackgroundGuard() {
     const originalPlay = nouTube.play.bind(nouTube)
     nouTube.pause = () => {
       appPaused = true
+      ;(window as any).__nouWasPlaying = false
       return originalPause()
     }
     nouTube.play = () => {
@@ -156,6 +158,7 @@ export function installBackgroundGuard() {
         if (event.target instanceof Node && player?.contains(event.target)) {
           appPaused = false
           wasPlaying = true
+          ;(window as any).__nouWasPlaying = true
         }
       },
       true,
@@ -165,6 +168,11 @@ export function installBackgroundGuard() {
   const checkAndResumeBackgroundPlayback = () => {
     const player = document.getElementById('movie_player') as any
     if (!player?.getPlayerState) {
+      return
+    }
+    // The native handoff player owns the sound while the app is away; resuming
+    // the page here would start a second stream and steal its session back.
+    if ((window as any).__nouHandoffActive) {
       return
     }
 
@@ -182,6 +190,7 @@ export function installBackgroundGuard() {
       // The user can interact with the page again; whatever is paused now is
       // their business.
       wasPlaying = false
+      ;(window as any).__nouWasPlaying = false
       pausedByInterruption = false
       pausedTicks = 0
       resumeAttempts = 0
@@ -217,5 +226,6 @@ export function installBackgroundGuard() {
   }
 
   ;(window as any).__nouCheckBackgroundResume = checkAndResumeBackgroundPlayback
+  installBackgroundAudio()
   setInterval(checkAndResumeBackgroundPlayback, 5000)
 }
