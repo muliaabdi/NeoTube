@@ -178,7 +178,8 @@ final class NouNowPlaying {
         self?.publish(elapsed: time.seconds)
       }
       self.log("background audio: playing \(self.title) at \(position)")
-    }
+      }
+    )
   }
 
   // Returns the position the page should pick up from, if the handoff was on.
