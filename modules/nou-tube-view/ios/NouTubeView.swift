@@ -268,13 +268,8 @@ public final class NouTubeView: ExpoView, WKNavigationDelegate, WKUIDelegate, WK
         // including after YouTube replaces or reconfigures the video.
         video.removeAttribute('disablepictureinpicture')
         video.disablePictureInPicture = false
-        // Opt-in (settings.pictureInPicture): only then does WebKit get to open
-        // the window when the app leaves. The header button needs none of it.
-        var auto = false
-        try { auto = JSON.parse(localStorage.getItem('nou:settings') || '{}').pictureInPicture === true } catch (e) {}
-        video.autoPictureInPicture = auto
-        if (auto) video.setAttribute('autopictureinpicture', '')
-        else video.removeAttribute('autopictureinpicture')
+        video.autoPictureInPicture = true
+        video.setAttribute('autopictureinpicture', '')
       }
       // Media events do not bubble, and YouTube swaps the video element
       // around, so listen for them on the way down instead of binding to one

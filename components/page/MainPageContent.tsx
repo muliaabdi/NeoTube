@@ -11,6 +11,7 @@ import { createLogger } from '@/lib/log'
 import { EmbedVideoModal } from '@/components/modal/EmbedVideoModal'
 import NouTubeViewModule, { NouTubeView } from '@/modules/nou-tube-view'
 import { StyleSheet, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { setPageUrl } from '@/lib/page'
 import { getNextQueueUrl, trackQueueEnded, trackQueuePlaying } from '@/lib/queue'
 import { getLastPlaying } from '@/lib/last-playing'
@@ -19,6 +20,9 @@ import { showToast } from '@/lib/toast'
 import { clsx, isAndroid, isIos, isWeb, nIf } from '@/lib/utils'
 import type { WebviewTag } from 'electron'
 import { NouHeader } from '../header/NouHeader'
+import { MaterialButton } from '../button/IconButtons'
+import { getPageType } from '@/lib/page'
+import { togglePictureInPicture } from '@/lib/picture-in-picture'
 import { WebviewContainer } from './webview-container'
 import { PageLoadError } from './PageLoadError'
 import { syncSupabase } from '@/lib/supabase/sync'
@@ -384,6 +388,8 @@ export const MainPageContent: React.FC<{ contentJs: string }> = ({ contentJs }) 
   const headerHeight = useValue(ui$.headerHeight)
   const headerShown = useValue(ui$.headerShown)
   const pictureInPicture = useValue(ui$.pictureInPicture)
+  const pictureInPictureSetting = useValue(settings$.pictureInPicture)
+  const safeAreaInsets = useSafeAreaInsets()
   const pullToRefreshEnabled = useValue(settings$.pullToRefreshEnabled)
   const defaultZoom = useValue(settings$.defaultZoom)
   const customUserAgent = useValue(settings$.userAgent)
@@ -1238,6 +1244,29 @@ export const MainPageContent: React.FC<{ contentJs: string }> = ({ contentJs }) 
         )}
       >
         {nIf(!pictureInPicture && showHeader, <NouHeader getNoutube={getNoutube} />)}
+        {/* The header button is the only other way into iOS Picture-in-Picture,
+            so with the header hidden the setting brings a button of its own. */}
+        {nIf(
+          isIos &&
+            pictureInPictureSetting &&
+            !showHeader &&
+            ['watch', 'shorts'].includes(getPageType(currentPageUrl)?.type ?? ''),
+          <View
+            pointerEvents="box-none"
+            style={{ position: 'absolute', top: safeAreaInsets.top + 8, right: 12, zIndex: 50 }}
+          >
+            <View style={{ backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 20, padding: 8 }}>
+              <MaterialButton
+                name="picture-in-picture-alt"
+                color="white"
+                accessibilityRole="button"
+                accessibilityLabel={t('menus.pip')}
+                testID="floating-pip"
+                onPress={() => void togglePictureInPicture(getNoutube())}
+              />
+            </View>
+          </View>,
+        )}
         {nIf(isWeb, <SettingsModal />)}
         {isWeb ? (
           <View className="relative flex-1 min-h-0">
