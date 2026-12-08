@@ -715,7 +715,7 @@ export const SettingsYouTubeContent = () => {
                   value={settings.miniPlayer}
                   onPress={() => settings$.miniPlayer.set(!settings.miniPlayer)}
                 />
-                {isAndroid ? (
+                {isAndroid || isIos ? (
                   <SettingsToggleRow
                     label={t('settings.pictureInPicture')}
                     description={t('settings.pictureInPictureHint')}

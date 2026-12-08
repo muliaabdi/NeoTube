@@ -1,4 +1,4 @@
-import { preparePictureInPicture, setPictureInPicture, watchPictureInPictureVideo } from './picture-in-picture'
+import { preparePictureInPicture, setPictureInPicture, watchAutoPictureInPicture, watchPictureInPictureVideo } from './picture-in-picture'
 import {
   hideShorts,
   showShorts,
@@ -220,6 +220,7 @@ export function initNouTube() {
   }
 
   watchPictureInPictureVideo()
+  watchAutoPictureInPicture()
   if (isYTMusic) {
     handlePreviousButtons()
   } else if (window.NouTubeI) {

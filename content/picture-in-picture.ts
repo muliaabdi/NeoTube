@@ -148,3 +148,40 @@ export function watchPictureInPictureVideo() {
   }
   reportPictureInPictureVideo()
 }
+
+// iOS opens Picture-in-Picture on its own when the page offers an
+// `enterpictureinpicture` media session action (the system fires it as the app
+// leaves, with the user gesture WebKit requires), so the header button is not
+// the only way in. The native side arms the video itself (NouTubeView.swift,
+// armPictureInPicture); this is the page half, behind the same setting.
+export function watchAutoPictureInPicture() {
+  // The iOS view is the only one with a WKScriptMessageHandler bridge.
+  if (!(window as any).webkit?.messageHandlers?.nouTube) return
+  const session = navigator.mediaSession as any
+  if (!session?.setActionHandler) return
+  let registered = false
+  const sync = () => {
+    const want = isPictureInPictureEnabled() && !isYTMusic
+    if (want === registered) return
+    try {
+      session.setActionHandler(
+        'enterpictureinpicture',
+        want
+          ? () => {
+              const video = findVideo() as any
+              if (!video || video.webkitPresentationMode === 'picture-in-picture') return
+              video.removeAttribute('disablepictureinpicture')
+              video.disablePictureInPicture = false
+              video.webkitSetPresentationMode?.('picture-in-picture')
+            }
+          : null,
+      )
+      registered = want
+    } catch {
+      // Older WebKit rejects unknown actions; the attribute arming still applies.
+    }
+  }
+  window.addEventListener('noutube:settings', sync)
+  document.addEventListener('play', sync, true)
+  sync()
+}
