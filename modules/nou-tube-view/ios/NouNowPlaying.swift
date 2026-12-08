@@ -128,7 +128,9 @@ final class NouNowPlaying {
   // few minutes into a pause (syslog 2026-12-07).
   func startBackgroundAudio() {
     guard audio == nil, let owner else { return }
-    owner.evaluateJavaScript(
+    // The view has its own async evaluateJavaScript; the WKWebView one is what
+    // answers with a value in a completion handler.
+    owner.webView.evaluateJavaScript(
       "window.__nouAudioSource ? window.__nouAudioSource() : ''",
       completionHandler: { [weak self] result, error in
       guard let self else { return }
